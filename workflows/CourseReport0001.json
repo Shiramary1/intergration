@@ -1,0 +1,162 @@
+{
+  "id": "CourseReport0001",
+  "name": "2. Отправить отчёт",
+  "active": false,
+  "nodes": [
+    {
+      "id": "0e6c45e1-5e56-4aa3-aef9-54ad57db1c73",
+      "name": "Когда нажата кнопка запуска",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        120
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "97382f93-0ed3-4536-8a9c-c04601ba4e73",
+      "name": "Прочитать историю из PostgreSQL",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        240,
+        120
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE(jsonb_agg(to_jsonb(spares) ORDER BY spare_code), '[]'::jsonb) AS spares\nFROM spares;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "CoursePostgres01",
+          "name": "PostgreSQL курса"
+        }
+      }
+    },
+    {
+      "id": "bcfbcba4-2d05-4c4b-87a5-0c550649b4c8",
+      "name": "Собрать CSV без заголовка",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        120
+      ],
+      "parameters": {
+        "jsCode": "const spares = $input.first().json.spares;\nif (!Array.isArray(spares) || spares.length === 0) {\n  throw new Error('В базе ещё нет деталей. Сначала запусти «1. Загрузить детали».');\n}\nconst columns = [\"spare_code\",\"spare_name\",\"spare_description\",\"spare_type\",\"spare_status\",\"price\",\"quantity\",\"updated_at\"];\nfunction escapeCsv(value) {\n  const text = String(value);\n  return /[;\"\\r\\n]/.test(text) ? '\"' + text.replaceAll('\"', '\"\"') + '\"' : text;\n}\nconst csv = spares.map((row) => columns.map((key) => escapeCsv(row[key])).join(';')).join('\\n') + '\\n';\nreturn [{ json: { csv } }];"
+      }
+    },
+    {
+      "id": "83fb7f43-3f7d-4709-b829-dc455c3295b4",
+      "name": "Получить токен отчётности",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.COURSE_API_URL.replace(/\\/+$/, '') + '/auth/token' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => { const password = ($env.COURSE_PASSWORD || ($env.COURSE_API_URL === 'http://mock:3000' ? 'demo' : '')); if (!password) throw new Error('Впиши выданный пароль в COURSE_PASSWORD в локальном файле .env и перезапусти n8n.'); return JSON.stringify({ username: $env.COURSE_USERNAME, password }); })() }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "e209e9d6-c069-41a9-9efd-a5081cf2c102",
+      "name": "Отправить CSV и получить результат",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.COURSE_API_URL.replace(/\\/+$/, '') + '/report/csv' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ (() => { if (!$json.token) throw new Error('Сервер не вернул токен.'); return 'Bearer ' + $json.token; })() }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "text/csv",
+        "body": "={{ $('Собрать CSV без заголовка').first().json.csv }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Когда нажата кнопка запуска": {
+      "main": [
+        [
+          {
+            "node": "Прочитать историю из PostgreSQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Прочитать историю из PostgreSQL": {
+      "main": [
+        [
+          {
+            "node": "Собрать CSV без заголовка",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Собрать CSV без заголовка": {
+      "main": [
+        [
+          {
+            "node": "Получить токен отчётности",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Получить токен отчётности": {
+      "main": [
+        [
+          {
+            "node": "Отправить CSV и получить результат",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": false
+  }
+}

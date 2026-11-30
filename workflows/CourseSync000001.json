@@ -1,0 +1,155 @@
+{
+  "id": "CourseSync000001",
+  "name": "1. Загрузить детали",
+  "active": false,
+  "nodes": [
+    {
+      "id": "009a87c0-5546-447c-9823-4509636bb7ce",
+      "name": "Когда нажата кнопка запуска",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        120
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "34cb2d4a-3512-417a-8501-c86002b8898c",
+      "name": "Прочитать все страницы CMS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        120
+      ],
+      "parameters": {
+        "url": "={{ $env.COURSE_API_URL.replace(/\\/+$/, '') + '/cms/spares' }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "size",
+              "value": "10"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ (() => { const password = ($env.COURSE_PASSWORD || ($env.COURSE_API_URL === 'http://mock:3000' ? 'demo' : '')); if (!password) throw new Error('Впиши выданный пароль в COURSE_PASSWORD в локальном файле .env и перезапусти n8n.'); return 'Basic ' + ($env.COURSE_USERNAME + ':' + password).base64Encode(); })() }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "responseFormat": "json",
+              "fullResponse": true
+            }
+          },
+          "pagination": {
+            "pagination": {
+              "paginationMode": "updateAParameterInEachRequest",
+              "parameters": {
+                "parameters": [
+                  {
+                    "type": "qs",
+                    "name": "page",
+                    "value": "={{ $pageCount }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ !Array.isArray($response.body) || $response.body.length < 10 }}",
+              "requestInterval": 100
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "e849fb60-9594-4b70-8beb-f70820dbaabe",
+      "name": "Проверить детали и собрать записи",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        120
+      ],
+      "parameters": {
+        "jsCode": "const textFields = [\"spareCode\",\"spareName\",\"spareDescription\",\"spareType\",\"spareStatus\",\"price\",\"updatedAt\"];\nconst spares = new Map();\nfor (const item of $input.all()) {\n  if (!Array.isArray(item.json.body)) {\n    throw new Error('CMS должна вернуть массив деталей. Проверь ответ узла «Прочитать все страницы CMS».');\n  }\n  for (const spare of item.json.body) {\n    if (!spare || textFields.some((field) => typeof spare[field] !== 'string') ||\n        !spare.spareCode.trim() || !Number.isInteger(spare.quantity)) {\n      throw new Error('CMS вернула деталь с полями, которые не соответствуют OpenAPI.');\n    }\n    spares.set(spare.spareCode, spare);\n  }\n}\nreturn [{ json: { spares: JSON.stringify([...spares.values()]) } }];"
+      }
+    },
+    {
+      "id": "4f6d2f83-7b4f-4d27-b57a-e616df1dca38",
+      "name": "Добавить и обновить детали",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        720,
+        120
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH spares_from_cms AS (\n    SELECT \"spareCode\", \"spareName\", \"spareDescription\", \"spareType\", \"spareStatus\", \"price\", \"quantity\", \"updatedAt\"\n    FROM jsonb_to_recordset($1::jsonb) AS spare(\n        \"spareCode\" text,\n        \"spareName\" text,\n        \"spareDescription\" text,\n        \"spareType\" text,\n        \"spareStatus\" text,\n        \"price\" text,\n        \"quantity\" integer,\n        \"updatedAt\" text\n    )\n), saved AS (\n    INSERT INTO spares (spare_code, spare_name, spare_description, spare_type, spare_status, price, quantity, updated_at)\n    SELECT * FROM spares_from_cms\n    ON CONFLICT (spare_code) DO UPDATE SET\n        spare_name = EXCLUDED.spare_name,\n        spare_description = EXCLUDED.spare_description,\n        spare_type = EXCLUDED.spare_type,\n        spare_status = EXCLUDED.spare_status,\n        price = EXCLUDED.price,\n        quantity = EXCLUDED.quantity,\n        updated_at = EXCLUDED.updated_at\n    RETURNING spare_code\n)\nSELECT count(*)::int AS synced FROM saved;",
+        "options": {
+          "queryReplacement": "={{ [$json.spares] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "CoursePostgres01",
+          "name": "PostgreSQL курса"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Когда нажата кнопка запуска": {
+      "main": [
+        [
+          {
+            "node": "Прочитать все страницы CMS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Прочитать все страницы CMS": {
+      "main": [
+        [
+          {
+            "node": "Проверить детали и собрать записи",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Проверить детали и собрать записи": {
+      "main": [
+        [
+          {
+            "node": "Добавить и обновить детали",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": false
+  }
+}

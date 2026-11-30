@@ -1,0 +1,50 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: course
+      POSTGRES_USER: course
+      POSTGRES_PASSWORD: ${COURSE_DB_PASSWORD:-course-local}
+    volumes:
+      - course_data:/var/lib/postgresql/data
+      - ./schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U course -d course]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.49.8
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: [/bin/sh, /course/init-n8n.sh]
+    ports:
+      - '127.0.0.1:${N8N_PORT:-5678}:5678'
+    environment:
+      COURSE_API_URL: ${COURSE_API_URL:-http://mock:3000}
+      COURSE_USERNAME: ${COURSE_USERNAME:-demo1}
+      COURSE_PASSWORD: ${COURSE_PASSWORD:-}
+      COURSE_DB_PASSWORD: ${COURSE_DB_PASSWORD:-course-local}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: 'false'
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
+      EXECUTIONS_DATA_SAVE_ON_ERROR: none
+      EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS: 'false'
+      N8N_DIAGNOSTICS_ENABLED: 'false'
+      N8N_VERSION_NOTIFICATIONS_ENABLED: 'false'
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./workflows:/course-workflows:ro
+      - ./init-n8n.sh:/course/init-n8n.sh:ro
+
+  mock:
+    profiles: [demo]
+    image: docker.n8n.io/n8nio/n8n:2.49.8
+    entrypoint: [node, /course/mock.mjs]
+    volumes:
+      - ./mock.mjs:/course/mock.mjs:ro
+
+volumes:
+  course_data:
+  n8n_data:
