@@ -25,7 +25,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT COALESCE(jsonb_agg(to_jsonb(spares) ORDER BY spare_code), '[]'::jsonb) AS spares\nFROM spares;",
+        "query": "-- В отчёт входят и те детали, которые исчезли из CMS.\nSELECT COALESCE(jsonb_agg(to_jsonb(spares) ORDER BY spare_code), '[]'::jsonb) AS spares\nFROM spares;",
         "options": {}
       },
       "credentials": {
@@ -45,7 +45,7 @@
         120
       ],
       "parameters": {
-        "jsCode": "const spares = $input.first().json.spares;\nif (!Array.isArray(spares) || spares.length === 0) {\n  throw new Error('В базе ещё нет деталей. Сначала запусти «1. Загрузить детали».');\n}\nconst columns = [\"spare_code\",\"spare_name\",\"spare_description\",\"spare_type\",\"spare_status\",\"price\",\"quantity\",\"updated_at\"];\nfunction escapeCsv(value) {\n  const text = String(value);\n  return /[;\"\\r\\n]/.test(text) ? '\"' + text.replaceAll('\"', '\"\"') + '\"' : text;\n}\nconst csv = spares.map((row) => columns.map((key) => escapeCsv(row[key])).join(';')).join('\\n') + '\\n';\nreturn [{ json: { csv } }];"
+        "jsCode": "const spares = $input.first().json.spares;\nif (!Array.isArray(spares) || spares.length === 0) {\n  throw new Error('В базе ещё нет деталей. Сначала запусти «1. Загрузить детали».');\n}\n// В CSV нет заголовка, поэтому порядок полей задаём явно.\nconst columns = [\"spare_code\",\"spare_name\",\"spare_description\",\"spare_type\",\"spare_status\",\"price\",\"quantity\",\"updated_at\"];\nfunction escapeCsv(value) {\n  const text = String(value);\n  return /[;\"\\r\\n]/.test(text) ? '\"' + text.replaceAll('\"', '\"\"') + '\"' : text;\n}\nconst csv = spares.map((row) => columns.map((key) => escapeCsv(row[key])).join(';')).join('\\n') + '\\n';\nreturn [{ json: { csv } }];"
       }
     },
     {
